@@ -1,0 +1,119 @@
+name: Conditional Steps Example
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      force_continue:
+        description: 'Force continue even if validation fails'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  conditional-execution:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Initial validation
+      id: validation
+      run: |
+        echo "Running initial validation..."
+
+        # Simulate some validation logic
+        if [ "${{ github.event.inputs.force_continue }}" = "true" ]; then
+          echo "Force continue enabled, validation passed"
+          echo "validation_result=true" >> $GITHUB_OUTPUT
+          echo "validation_message=Forced validation success" >> $GITHUB_OUTPUT
+        else
+          # Random validation for demo (80% chance of success)
+          if [ $((RANDOM % 10)) -lt 8 ]; then
+            echo "Validation passed successfully"
+            echo "validation_result=true" >> $GITHUB_OUTPUT
+            echo "validation_message=All checks passed" >> $GITHUB_OUTPUT
+          else
+            echo "Validation failed"
+            echo "validation_result=false" >> $GITHUB_OUTPUT
+            echo "validation_message=Validation checks failed" >> $GITHUB_OUTPUT
+          fi
+        fi
+
+    - name: Process data (only if validation passed)
+      id: process
+      if: steps.validation.outputs.validation_result == 'true'
+      run: |
+        echo "Processing data..."
+        echo "Validation message: ${{ steps.validation.outputs.validation_message }}"
+
+        # Simulate data processing
+        echo "Processing complete"
+        echo "processed_data=user_data_processed" >> $GITHUB_OUTPUT
+        echo "process_status=completed" >> $GITHUB_OUTPUT
+
+    - name: Generate report (depends on processed data)
+      if: steps.process.outputs.process_status == 'completed'
+      run: |
+        echo "Generating report..."
+        echo "Using processed data: ${{ steps.process.outputs.processed_data }}"
+        echo "Report generated successfully"
+
+    - name: Deploy to staging (only if all previous steps succeeded)
+      if: steps.validation.outputs.validation_result == 'true' && steps.process.outputs.process_status == 'completed'
+      run: |
+        echo "Deploying to staging..."
+        echo "Validation: ${{ steps.validation.outputs.validation_message }}"
+        echo "Data: ${{ steps.process.outputs.processed_data }}"
+        echo "Deployment to staging complete"
+
+    - name: Cleanup on failure
+      if: failure() || steps.validation.outputs.validation_result == 'false'
+      run: |
+        echo "Cleaning up due to failure or validation error..."
+        echo "Validation result: ${{ steps.validation.outputs.validation_result }}"
+        echo "Cleanup complete"
+
+    - name: Final status
+      if: always()
+      run: |
+        echo "Job execution summary:"
+        echo "Validation: ${{ steps.validation.outputs.validation_result }}"
+        echo "Process status: ${{ steps.process.outputs.process_status || 'not_executed' }}"
+        echo "Force continue: ${{ github.event.inputs.force_continue }}"
+
+        if [ "${{ steps.validation.outputs.validation_result }}" = "true" ]; then
+          echo "✅ Job completed successfully"
+        else
+          echo "❌ Job failed due to validation"
+          exit 1
+        fi
+
+  dependent-job:
+    runs-on: ubuntu-latest
+    needs: conditional-execution
+    if: needs.conditional-execution.result == 'success'
+
+    steps:
+    - name: Post-processing
+      run: |
+        echo "Running post-processing..."
+        echo "Previous job succeeded, continuing with additional tasks"
+
+  failure-notification:
+    runs-on: ubuntu-latest
+    needs: conditional-execution
+    if: needs.conditional-execution.result == 'failure'
+
+    steps:
+    - name: Send failure notification
+      run: |
+        echo "Sending failure notification..."
+        echo "Previous job failed, notifying team"

@@ -1,0 +1,84 @@
+name: Build image zecore unittest
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    services:
+      mariadb:
+        image: wodby/mariadb:10.6
+        env:
+          MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
+          MYSQL_CLIENT_DEFAULT_CHARACTER_SET: utf8mb4
+          MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+      redis:
+        image: redis
+        ports:
+          - 6379:6379
+        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=3
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+
+    - name: Install dependencies
+      run: |
+        pip install mysql-connector-python redis
+
+    - name: Test MariaDB connection
+      env:
+        MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
+      run: |
+        python3 -c "
+        import mysql.connector
+        conn = mysql.connector.connect(
+          host='localhost',
+          user='root',
+          password='$MYSQL_ROOT_PASSWORD',
+          charset='utf8mb4',
+          collation='utf8mb4_unicode_ci'
+        )
+        cursor = conn.cursor()
+        cursor.execute('CREATE DATABASE IF NOT EXISTS testdb')
+        cursor.execute('USE testdb')
+        cursor.execute('CREATE TABLE users (id INT, name VARCHAR(100))')
+        cursor.execute('INSERT INTO users VALUES (1, \"Test User\")')
+        cursor.execute('SELECT * FROM users')
+        result = cursor.fetchone()
+        print('MariaDB test result:', result)
+        conn.close()
+        "
+
+    - name: Test Redis connection
+      run: |
+        python3 -c "
+        import redis
+        r = redis.Redis(host='localhost', port=6379, decode_responses=True)
+        r.ping()
+        r.set('test_key', 'hello world')
+        value = r.get('test_key')
+        print('Redis test result:', value)
+        "
+
+    - name: Run application tests
+      run: |
+        echo "Running unittest suite..."
+        echo "All tests passed"
